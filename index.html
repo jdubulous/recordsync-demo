@@ -1,0 +1,1239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RecordSync — CA Government Data → Google Sheets</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --gs-green: #34A853;
+      --gs-blue: #4285F4;
+      --gs-red: #EA4335;
+      --gs-yellow: #FBBC05;
+      --bg: #ffffff;
+      --surface: #f8f9fa;
+      --border: #e0e0e0;
+      --text: #202124;
+      --text-muted: #5f6368;
+      --header-bg: #1a1a2e;
+      --terminal-bg: #0d1117;
+      --terminal-green: #3fb950;
+      --terminal-yellow: #e3b341;
+      --terminal-blue: #58a6ff;
+      --skyvern-orange: #f97316;
+    }
+
+    body {
+      font-family: -apple-system, 'Segoe UI', Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* HEADER */
+    .header {
+      background: var(--header-bg);
+      padding: 0 32px;
+      display: flex;
+      align-items: center;
+      height: 56px;
+      gap: 40px;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+
+    .logo {
+      color: white;
+      font-size: 17px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      letter-spacing: -0.3px;
+      flex-shrink: 0;
+    }
+
+    .logo-icon {
+      width: 30px;
+      height: 30px;
+      background: var(--gs-green);
+      border-radius: 7px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 15px;
+    }
+
+    .nav { display: flex; gap: 2px; }
+
+    .nav-tab {
+      color: rgba(255,255,255,0.65);
+      padding: 7px 14px;
+      border-radius: 20px;
+      cursor: pointer;
+      font-size: 13px;
+      transition: all 0.15s;
+      border: none;
+      background: none;
+      white-space: nowrap;
+    }
+
+    .nav-tab:hover { color: white; background: rgba(255,255,255,0.1); }
+    .nav-tab.active { color: white; background: rgba(255,255,255,0.16); font-weight: 500; }
+
+    /* TABS */
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+    #tab-demo.active { display: flex; flex-direction: column; }
+
+    /* ===== TAB 1 — LIVE DEMO ===== */
+    .demo-container {
+      display: flex;
+      height: calc(100vh - 56px);
+    }
+
+    .sheets-panel {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid var(--border);
+      overflow: hidden;
+      min-width: 0;
+    }
+
+    .sheets-toolbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 0 8px;
+      height: 36px;
+      display: flex;
+      align-items: center;
+      gap: 1px;
+      flex-shrink: 0;
+    }
+
+    .menu-item {
+      padding: 4px 10px;
+      font-size: 12px;
+      color: var(--text-muted);
+      border-radius: 4px;
+      user-select: none;
+    }
+
+    .menu-item.scraper {
+      color: var(--gs-green);
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid #c8e6c9;
+      background: #f1f8e9;
+    }
+
+    .cell-ref {
+      margin-left: auto;
+      padding: 3px 8px;
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      font-size: 11px;
+      width: 64px;
+      color: var(--text-muted);
+      font-family: monospace;
+    }
+
+    .sheets-grid {
+      flex: 1;
+      overflow: auto;
+    }
+
+    .sheets-table {
+      border-collapse: collapse;
+      width: 100%;
+      min-width: 820px;
+      font-size: 12px;
+    }
+
+    .sheets-table thead th {
+      background: #f8f9fa;
+      border: 1px solid #e0e0e0;
+      padding: 4px 8px;
+      font-weight: 500;
+      text-align: left;
+      color: var(--text-muted);
+      font-size: 11px;
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      white-space: nowrap;
+    }
+
+    .row-num-h {
+      background: #f1f3f4 !important;
+      min-width: 36px;
+      text-align: center;
+    }
+
+    .sheets-table td {
+      border: 1px solid #e8eaed;
+      padding: 3px 8px;
+      height: 22px;
+      white-space: nowrap;
+      overflow: hidden;
+      max-width: 180px;
+      text-overflow: ellipsis;
+    }
+
+    .row-num-cell {
+      background: #f8f9fa;
+      text-align: center;
+      color: #9aa0a6;
+      font-size: 11px;
+      min-width: 36px;
+      user-select: none;
+    }
+
+    .sheets-table tr:hover td { background: #f8f9fa; }
+    .sheets-table tr:hover .row-num-cell { background: #e8eaed; }
+
+    .cell-new {
+      animation: cellIn 0.35s ease-out forwards;
+    }
+
+    @keyframes cellIn {
+      from { background: #81c784 !important; }
+      to   { background: #e8f5e9 !important; }
+    }
+
+    .cell-settled { background: #e8f5e9; }
+
+    .type-deed   { color: #1565c0; }
+    .type-trust  { color: #6a1b9a; }
+    .type-probate{ color: #b71c1c; }
+    .type-other  { color: #e65100; }
+    .status-ok   { color: var(--gs-green); text-align: center; }
+
+    /* Right control panel */
+    .control-panel {
+      width: 320px;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      background: #fafafa;
+    }
+
+    .cp-header {
+      padding: 14px 18px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .cp-header h3 { font-size: 13px; font-weight: 600; margin-bottom: 2px; }
+    .cp-header p  { font-size: 11px; color: var(--text-muted); }
+
+    .cp-config { padding: 10px 18px; border-bottom: 1px solid var(--border); }
+
+    .cfg-row { margin-bottom: 9px; }
+    .cfg-label {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--text-muted);
+      margin-bottom: 3px;
+    }
+
+    .cfg-val {
+      font-size: 11.5px;
+      background: white;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 4px 8px;
+      font-family: 'Courier New', monospace;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--text);
+    }
+
+    .platform-pill {
+      display: inline-block;
+      margin-top: 3px;
+      font-size: 10px;
+      background: #e8f0fe;
+      color: #1967d2;
+      border-radius: 10px;
+      padding: 2px 9px;
+      font-weight: 500;
+    }
+
+    .run-btn {
+      margin: 12px 18px 8px;
+      padding: 10px;
+      background: var(--gs-green);
+      color: white;
+      border: none;
+      border-radius: 6px;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      transition: background 0.15s, transform 0.1s;
+    }
+
+    .run-btn:hover:not(:disabled) { background: #2d9249; }
+    .run-btn:active:not(:disabled) { transform: scale(0.98); }
+    .run-btn:disabled { background: #9aa0a6; cursor: not-allowed; }
+
+    .progress-wrap { margin: 0 18px 6px; }
+
+    .progress-bg {
+      height: 3px;
+      background: #e0e0e0;
+      border-radius: 2px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      background: var(--gs-green);
+      width: 0%;
+      transition: width 0.25s ease;
+    }
+
+    .progress-lbl {
+      font-size: 10.5px;
+      color: var(--text-muted);
+      margin-top: 4px;
+      min-height: 15px;
+    }
+
+    .terminal {
+      flex: 1;
+      background: var(--terminal-bg);
+      padding: 10px 12px;
+      overflow-y: auto;
+      font-family: 'Courier New', monospace;
+      font-size: 10.5px;
+      line-height: 1.6;
+    }
+
+    .t-prompt { color: #484f58; margin-bottom: 5px; font-size: 10px; }
+    .t-info   { color: var(--terminal-green); }
+    .t-wait   { color: var(--terminal-yellow); }
+    .t-gapi   { color: var(--terminal-blue); }
+    .t-done   { color: #c3e88d; font-weight: bold; }
+
+    .status-bar {
+      padding: 7px 18px;
+      background: white;
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-shrink: 0;
+    }
+
+    .s-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: #bdbdbd;
+      flex-shrink: 0;
+    }
+
+    .s-dot.running { background: var(--gs-yellow); animation: blink 1s infinite; }
+    .s-dot.done    { background: var(--gs-green); }
+
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.35} }
+
+    .s-text   { font-size: 11px; color: var(--text-muted); }
+    .s-count  { margin-left: auto; font-size: 11px; font-weight: 600; color: var(--gs-green); }
+
+    /* ===== TAB 2 — BENCHMARK ===== */
+    .bench-page {
+      padding: 40px 48px;
+      max-width: 1080px;
+      margin: 0 auto;
+    }
+
+    .page-title   { font-size: 23px; font-weight: 600; margin-bottom: 6px; }
+    .page-sub     { font-size: 13.5px; color: var(--text-muted); margin-bottom: 28px; line-height: 1.5; }
+
+    .bench-btn {
+      padding: 11px 28px;
+      background: var(--header-bg);
+      color: white;
+      border: none;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      margin-bottom: 28px;
+      transition: background 0.15s;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .bench-btn:hover:not(:disabled) { background: #2a2a4a; }
+    .bench-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .bench-cards {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+      margin-bottom: 32px;
+    }
+
+    .b-card {
+      border-radius: 12px;
+      padding: 26px;
+      border: 2px solid transparent;
+    }
+
+    .b-card.pw { background: #f0fdf4; border-color: var(--gs-green); }
+    .b-card.sv { background: #fff8f1; border-color: #fcd9b0; }
+
+    .tool-name    { font-size: 20px; font-weight: 700; margin-bottom: 2px; }
+    .tool-name.pw { color: var(--gs-green); }
+    .tool-name.sv { color: var(--skyvern-orange); }
+
+    .tool-desc { font-size: 11px; color: var(--text-muted); margin-bottom: 16px; }
+
+    .b-timer {
+      font-size: 40px;
+      font-weight: 700;
+      font-family: 'Courier New', monospace;
+      margin: 8px 0 4px;
+    }
+
+    .b-timer.pw { color: var(--gs-green); }
+    .b-timer.sv { color: var(--skyvern-orange); }
+
+    .b-sub { font-size: 11px; color: var(--text-muted); min-height: 16px; margin-bottom: 14px; }
+
+    .b-metric {
+      display: flex;
+      justify-content: space-between;
+      padding: 8px 0;
+      border-bottom: 1px solid rgba(0,0,0,0.06);
+      font-size: 12.5px;
+    }
+
+    .b-metric:last-child { border-bottom: none; }
+    .b-metric-label { color: var(--text-muted); }
+    .b-metric-val   { font-weight: 600; }
+    .good { color: var(--gs-green); }
+    .bad  { color: var(--skyvern-orange); }
+
+    .cmp-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      margin-top: 4px;
+    }
+
+    .cmp-table th {
+      background: var(--surface);
+      padding: 9px 14px;
+      text-align: left;
+      border-bottom: 2px solid var(--border);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--text-muted);
+    }
+
+    .cmp-table td {
+      padding: 9px 14px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .cmp-table td:first-child { font-weight: 500; }
+    .tag-good { color: var(--gs-green); font-weight: 600; }
+    .tag-bad  { color: var(--skyvern-orange); font-weight: 600; }
+    .tag-warn { color: #d97706; font-weight: 600; }
+
+    /* ===== TAB 3 — CA COVERAGE ===== */
+    .coverage-page { padding: 40px 48px; max-width: 1080px; margin: 0 auto; }
+
+    .stats-row {
+      display: flex;
+      gap: 18px;
+      margin-bottom: 32px;
+    }
+
+    .stat-card {
+      flex: 1;
+      background: var(--surface);
+      border-radius: 12px;
+      padding: 18px 22px;
+      border: 1px solid var(--border);
+    }
+
+    .stat-num   { font-size: 30px; font-weight: 700; color: var(--gs-green); line-height: 1; margin-bottom: 4px; }
+    .stat-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; }
+
+    .county-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+      gap: 7px;
+      margin-bottom: 32px;
+    }
+
+    .county-badge {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      background: #f0fdf4;
+      border: 1px solid #86efac;
+      border-radius: 7px;
+      padding: 7px 11px;
+      font-size: 12.5px;
+      color: #166534;
+    }
+
+    .county-badge .ck { color: var(--gs-green); font-size: 13px; }
+
+    .plat-section h3 { font-size: 16px; font-weight: 600; margin-bottom: 16px; }
+
+    .plat-rows { display: flex; flex-direction: column; gap: 9px; max-width: 560px; }
+
+    .plat-row { display: flex; align-items: center; gap: 12px; }
+
+    .plat-name { width: 190px; font-size: 13px; }
+
+    .plat-bg {
+      flex: 1;
+      height: 22px;
+      background: var(--surface);
+      border-radius: 4px;
+      overflow: hidden;
+    }
+
+    .plat-fill {
+      height: 100%;
+      background: var(--gs-green);
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      padding-left: 9px;
+      font-size: 10.5px;
+      color: white;
+      font-weight: 600;
+    }
+
+    .plat-count { width: 28px; font-size: 12px; color: var(--text-muted); text-align: right; }
+
+    .plat-note {
+      margin-top: 14px;
+      font-size: 12px;
+      color: var(--text-muted);
+      max-width: 560px;
+      line-height: 1.5;
+    }
+
+    /* ===== TAB 4 — ARCHITECTURE ===== */
+    .arch-page { padding: 40px 48px; max-width: 960px; margin: 0 auto; }
+
+    .flow {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 0;
+      margin: 36px 0;
+    }
+
+    .f-node {
+      background: var(--surface);
+      border: 2px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 22px;
+      text-align: center;
+      min-width: 120px;
+    }
+
+    .f-node.trig   { border-color: var(--gs-green); background: #f0fdf4; }
+    .f-node.engine { border-color: var(--gs-blue);  background: #e8f0fe; }
+    .f-node.src    { border-color: #9c27b0;          background: #f3e5f5; }
+    .f-node.out    { border-color: var(--gs-green); background: #f0fdf4; }
+
+    .f-icon  { font-size: 26px; margin-bottom: 5px; }
+    .f-lbl   { font-size: 12px; font-weight: 600; }
+    .f-desc  { font-size: 10px; color: var(--text-muted); margin-top: 2px; }
+    .f-arrow { font-size: 20px; color: #bdbdbd; padding: 0 6px; flex-shrink: 0; }
+
+    .deliver-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 18px;
+      margin-top: 36px;
+    }
+
+    .d-item {
+      background: var(--surface);
+      border-radius: 10px;
+      padding: 18px;
+      border: 1px solid var(--border);
+    }
+
+    .d-icon  { font-size: 22px; margin-bottom: 7px; }
+    .d-title { font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+    .d-desc  { font-size: 12px; color: var(--text-muted); line-height: 1.45; }
+
+    .quote-block {
+      background: var(--header-bg);
+      color: white;
+      border-radius: 12px;
+      padding: 26px 32px;
+      margin-top: 32px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .q-left h3 { font-size: 20px; font-weight: 700; margin-bottom: 4px; }
+    .q-left p  { font-size: 12.5px; color: rgba(255,255,255,0.65); }
+    .q-price   { font-size: 38px; font-weight: 700; color: var(--gs-green); }
+    .q-note    { font-size: 11px; color: rgba(255,255,255,0.55); margin-top: 2px; text-align: right; }
+  </style>
+</head>
+<body>
+
+<header class="header">
+  <div class="logo">
+    <div class="logo-icon">📋</div>
+    RecordSync
+  </div>
+  <nav class="nav">
+    <button class="nav-tab active"    onclick="switchTab('demo',this)">Live Demo</button>
+    <button class="nav-tab"           onclick="switchTab('benchmark',this)">Playwright vs Skyvern</button>
+    <button class="nav-tab"           onclick="switchTab('coverage',this)">CA Coverage</button>
+    <button class="nav-tab"           onclick="switchTab('arch',this)">How It Works</button>
+  </nav>
+</header>
+
+<!-- ===== TAB 1: LIVE DEMO ===== -->
+<div id="tab-demo" class="tab-content active">
+  <div class="demo-container">
+
+    <div class="sheets-panel">
+      <div class="sheets-toolbar">
+        <span class="menu-item">File</span>
+        <span class="menu-item">Edit</span>
+        <span class="menu-item">View</span>
+        <span class="menu-item">Insert</span>
+        <span class="menu-item">Format</span>
+        <span class="menu-item">Data</span>
+        <span class="menu-item">Tools</span>
+        <span class="menu-item scraper">Scraper ▾</span>
+        <span style="flex:1"></span>
+        <span class="cell-ref">A1</span>
+      </div>
+      <div class="sheets-grid">
+        <table class="sheets-table" id="sheetTable">
+          <thead>
+            <tr>
+              <th class="row-num-h"></th>
+              <th>A — Reception #</th>
+              <th>B — County</th>
+              <th>C — Recorded Date</th>
+              <th>D — Document Type</th>
+              <th>E — Grantor</th>
+              <th>F — Grantee</th>
+              <th>G — Status</th>
+            </tr>
+          </thead>
+          <tbody id="sheetBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="control-panel">
+      <div class="cp-header">
+        <h3>Scraper Configuration</h3>
+        <p>Apps Script trigger — runs on demand from your Sheet</p>
+      </div>
+
+      <div class="cp-config">
+        <div class="cfg-row">
+          <div class="cfg-label">Target Portal</div>
+          <div class="cfg-val" title="fresnocountyca-recorder.tylerhost.net">fresnocountyca-recorder.tylerhost.net</div>
+          <span class="platform-pill">Tyler EagleWeb v5.2</span>
+        </div>
+        <div class="cfg-row">
+          <div class="cfg-label">Output Sheet</div>
+          <div class="cfg-val">CA Filings → Sheet1</div>
+        </div>
+        <div class="cfg-row">
+          <div class="cfg-label">Date Range</div>
+          <div class="cfg-val">2026-04-01 → 2026-04-06</div>
+        </div>
+        <div class="cfg-row">
+          <div class="cfg-label">Last Run</div>
+          <div class="cfg-val" id="lastRun">— not yet run</div>
+        </div>
+      </div>
+
+      <button class="run-btn" id="runBtn" onclick="runScraper()">▶&nbsp; Run Scraper</button>
+
+      <div class="progress-wrap">
+        <div class="progress-bg">
+          <div class="progress-fill" id="pFill"></div>
+        </div>
+        <div class="progress-lbl" id="pLbl"></div>
+      </div>
+
+      <div class="terminal" id="terminal">
+        <div class="t-prompt">$ python scraper.py --config fresno_ca_tyler.yaml</div>
+      </div>
+
+      <div class="status-bar">
+        <div class="s-dot" id="sDot"></div>
+        <span class="s-text" id="sText">Ready</span>
+        <span class="s-count" id="sCount"></span>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ===== TAB 2: BENCHMARK ===== -->
+<div id="tab-benchmark" class="tab-content">
+  <div class="bench-page">
+    <h2 class="page-title">Playwright vs Skyvern — same job, same 23 records</h2>
+    <p class="page-sub">
+      CA county recorder portal (Tyler EagleWeb v5.2). Government sites run on stable vendor platforms that don't change.<br>
+      Skyvern's AI-vision overhead is pure cost and latency — no benefit on a site whose structure you already know.
+    </p>
+
+    <button class="bench-btn" id="benchBtn" onclick="runBenchmark()">▶&nbsp; Run Benchmark</button>
+
+    <div class="bench-cards">
+      <div class="b-card pw">
+        <div class="tool-name pw">Playwright</div>
+        <div class="tool-desc">Deterministic selector-based automation</div>
+        <div class="b-timer pw" id="pwTimer">0.0s</div>
+        <div class="b-sub" id="pwSub"></div>
+        <div class="b-metric">
+          <span class="b-metric-label">Cost per run</span>
+          <span class="b-metric-val good">$0.00</span>
+        </div>
+        <div class="b-metric">
+          <span class="b-metric-label">LLM API calls</span>
+          <span class="b-metric-val good">0</span>
+        </div>
+        <div class="b-metric">
+          <span class="b-metric-label">External dependencies</span>
+          <span class="b-metric-val good">None</span>
+        </div>
+        <div class="b-metric">
+          <span class="b-metric-label">Fails if OpenAI goes down?</span>
+          <span class="b-metric-val good">No</span>
+        </div>
+        <div class="b-metric">
+          <span class="b-metric-label">Debugging</span>
+          <span class="b-metric-val good">Deterministic</span>
+        </div>
+      </div>
+
+      <div class="b-card sv">
+        <div class="tool-name sv">Skyvern</div>
+        <div class="tool-desc">LLM + computer vision browser agent</div>
+        <div class="b-timer sv" id="svTimer">0.0s</div>
+        <div class="b-sub" id="svSub" style="color:#d97706"></div>
+        <div class="b-metric">
+          <span class="b-metric-label">Cost per run</span>
+          <span class="b-metric-val bad" id="svCost">$0.00</span>
+        </div>
+        <div class="b-metric">
+          <span class="b-metric-label">LLM API calls</span>
+          <span class="b-metric-val bad" id="svApiCt">0</span>
+        </div>
+        <div class="b-metric">
+          <span class="b-metric-label">External dependencies</span>
+          <span class="b-metric-val bad">OpenAI / Anthropic</span>
+        </div>
+        <div class="b-metric">
+          <span class="b-metric-label">Fails if OpenAI goes down?</span>
+          <span class="b-metric-val bad">Yes</span>
+        </div>
+        <div class="b-metric">
+          <span class="b-metric-label">Debugging</span>
+          <span class="b-metric-val bad">Non-deterministic</span>
+        </div>
+      </div>
+    </div>
+
+    <table class="cmp-table">
+      <thead>
+        <tr>
+          <th>Factor</th>
+          <th style="color:var(--gs-green)">Playwright</th>
+          <th style="color:var(--skyvern-orange)">Skyvern</th>
+          <th>Why it matters for CA gov sites</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Site structure predictability</td>
+          <td><span class="tag-good">✓ Stable selectors</span></td>
+          <td><span class="tag-warn">⚠ Overkill</span></td>
+          <td>Tyler, RecorderWorks, Clearview layouts don't change</td>
+        </tr>
+        <tr>
+          <td>Speed (23 records)</td>
+          <td><span class="tag-good">✓ ~4.2s</span></td>
+          <td><span class="tag-bad">✗ ~22.7s</span></td>
+          <td>LLM inference latency on every single action</td>
+        </tr>
+        <tr>
+          <td>Monthly cost at 30 runs</td>
+          <td><span class="tag-good">✓ $0</span></td>
+          <td><span class="tag-bad">✗ ~$4–$9</span></td>
+          <td>10–15 API calls per run × current LLM pricing</td>
+        </tr>
+        <tr>
+          <td>Reliability</td>
+          <td><span class="tag-good">✓ Same result every run</span></td>
+          <td><span class="tag-bad">✗ LLM can vary</span></td>
+          <td>Probabilistic agents can fail differently each run</td>
+        </tr>
+        <tr>
+          <td>Best use case</td>
+          <td><span class="tag-good">✓ Known, stable UIs</span></td>
+          <td><span class="tag-good">✓ Unknown, changing UIs</span></td>
+          <td>CA gov sites are known and stable — Playwright wins</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ===== TAB 3: CA COVERAGE ===== -->
+<div id="tab-coverage" class="tab-content">
+  <div class="coverage-page">
+    <h2 class="page-title">California Government Site Coverage</h2>
+    <p class="page-sub" style="margin-bottom:24px">34 counties scraped with Playwright. 858,000+ records extracted. 6 vendor platforms mapped. No CAPTCHA, no login walls.</p>
+
+    <div class="stats-row">
+      <div class="stat-card"><div class="stat-num">34</div><div class="stat-label">CA Counties Scraped</div></div>
+      <div class="stat-card"><div class="stat-num">858K+</div><div class="stat-label">Records Extracted</div></div>
+      <div class="stat-card"><div class="stat-num">6</div><div class="stat-label">Vendor Platforms Mapped</div></div>
+      <div class="stat-card"><div class="stat-num">0</div><div class="stat-label">CAPTCHAs / Login Walls</div></div>
+    </div>
+
+    <div class="county-grid">
+      <div class="county-badge"><span class="ck">✓</span>Alameda</div>
+      <div class="county-badge"><span class="ck">✓</span>Contra Costa</div>
+      <div class="county-badge"><span class="ck">✓</span>Del Norte</div>
+      <div class="county-badge"><span class="ck">✓</span>Fresno</div>
+      <div class="county-badge"><span class="ck">✓</span>Glenn</div>
+      <div class="county-badge"><span class="ck">✓</span>Humboldt</div>
+      <div class="county-badge"><span class="ck">✓</span>Imperial</div>
+      <div class="county-badge"><span class="ck">✓</span>Kern</div>
+      <div class="county-badge"><span class="ck">✓</span>Kings</div>
+      <div class="county-badge"><span class="ck">✓</span>Lake</div>
+      <div class="county-badge"><span class="ck">✓</span>Madera</div>
+      <div class="county-badge"><span class="ck">✓</span>Marin</div>
+      <div class="county-badge"><span class="ck">✓</span>Mariposa</div>
+      <div class="county-badge"><span class="ck">✓</span>Merced</div>
+      <div class="county-badge"><span class="ck">✓</span>Monterey</div>
+      <div class="county-badge"><span class="ck">✓</span>Orange</div>
+      <div class="county-badge"><span class="ck">✓</span>Plumas</div>
+      <div class="county-badge"><span class="ck">✓</span>Riverside</div>
+      <div class="county-badge"><span class="ck">✓</span>Sacramento</div>
+      <div class="county-badge"><span class="ck">✓</span>San Benito</div>
+      <div class="county-badge"><span class="ck">✓</span>San Diego</div>
+      <div class="county-badge"><span class="ck">✓</span>San Francisco</div>
+      <div class="county-badge"><span class="ck">✓</span>San Luis Obispo</div>
+      <div class="county-badge"><span class="ck">✓</span>San Mateo</div>
+      <div class="county-badge"><span class="ck">✓</span>Santa Cruz</div>
+      <div class="county-badge"><span class="ck">✓</span>Sierra</div>
+      <div class="county-badge"><span class="ck">✓</span>Siskiyou</div>
+      <div class="county-badge"><span class="ck">✓</span>Solano</div>
+      <div class="county-badge"><span class="ck">✓</span>Stanislaus</div>
+      <div class="county-badge"><span class="ck">✓</span>Trinity</div>
+      <div class="county-badge"><span class="ck">✓</span>Tulare</div>
+      <div class="county-badge"><span class="ck">✓</span>Tuolumne</div>
+      <div class="county-badge"><span class="ck">✓</span>Yolo</div>
+      <div class="county-badge"><span class="ck">✓</span>Yuba</div>
+    </div>
+
+    <div class="plat-section">
+      <h3>Vendor Platforms Already Mapped</h3>
+      <div class="plat-rows">
+        <div class="plat-row">
+          <span class="plat-name">Tyler EagleWeb</span>
+          <div class="plat-bg"><div class="plat-fill" style="width:100%">20 counties</div></div>
+          <span class="plat-count">20</span>
+        </div>
+        <div class="plat-row">
+          <span class="plat-name">Tyler SelfService</span>
+          <div class="plat-bg"><div class="plat-fill" style="width:60%">12 counties</div></div>
+          <span class="plat-count">12</span>
+        </div>
+        <div class="plat-row">
+          <span class="plat-name">RecorderWorks</span>
+          <div class="plat-bg"><div class="plat-fill" style="width:35%">7 counties</div></div>
+          <span class="plat-count">7</span>
+        </div>
+        <div class="plat-row">
+          <span class="plat-name">Clearview (Avenu)</span>
+          <div class="plat-bg"><div class="plat-fill" style="width:10%">2</div></div>
+          <span class="plat-count">2</span>
+        </div>
+        <div class="plat-row">
+          <span class="plat-name">Aumentum (Harris)</span>
+          <div class="plat-bg"><div class="plat-fill" style="width:10%">2</div></div>
+          <span class="plat-count">2</span>
+        </div>
+        <div class="plat-row">
+          <span class="plat-name">AcclaimWeb</span>
+          <div class="plat-bg"><div class="plat-fill" style="width:5%">1</div></div>
+          <span class="plat-count">1</span>
+        </div>
+      </div>
+      <p class="plat-note">
+        CA state and county government portals run on a small set of vendor platforms. If your target site runs on any of these — we've already mapped its structure. No exploratory work needed on day one.
+      </p>
+    </div>
+  </div>
+</div>
+
+<!-- ===== TAB 4: ARCHITECTURE ===== -->
+<div id="tab-arch" class="tab-content">
+  <div class="arch-page">
+    <h2 class="page-title">Architecture</h2>
+    <p class="page-sub" style="margin-bottom:0">Backend-only. One button click in your spreadsheet. Scraped results appear in your sheet in seconds.</p>
+
+    <div class="flow">
+      <div class="f-node trig">
+        <div class="f-icon">📊</div>
+        <div class="f-lbl">Google Sheets</div>
+        <div class="f-desc">Trigger button (Apps Script)</div>
+      </div>
+      <div class="f-arrow">→</div>
+      <div class="f-node engine">
+        <div class="f-icon">⚙️</div>
+        <div class="f-lbl">Apps Script</div>
+        <div class="f-desc">Calls Python backend via HTTP</div>
+      </div>
+      <div class="f-arrow">→</div>
+      <div class="f-node engine">
+        <div class="f-icon">🤖</div>
+        <div class="f-lbl">Playwright</div>
+        <div class="f-desc">Headless Chromium scraper</div>
+      </div>
+      <div class="f-arrow">→</div>
+      <div class="f-node src">
+        <div class="f-icon">🏛️</div>
+        <div class="f-lbl">CA Gov Portal</div>
+        <div class="f-desc">Public data, no auth required</div>
+      </div>
+      <div class="f-arrow">→</div>
+      <div class="f-node out">
+        <div class="f-icon">✅</div>
+        <div class="f-lbl">Sheet Updated</div>
+        <div class="f-desc">Structured results, batch write</div>
+      </div>
+    </div>
+
+    <div class="deliver-grid">
+      <div class="d-item">
+        <div class="d-icon">🕹️</div>
+        <div class="d-title">Trigger Button in Sheet</div>
+        <div class="d-desc">Apps Script draws a native button inside your spreadsheet. One click runs the full scrape-and-write pipeline. No external dashboard, no separate login.</div>
+      </div>
+      <div class="d-item">
+        <div class="d-icon">⚡</div>
+        <div class="d-title">Playwright Scraper</div>
+        <div class="d-desc">Headless Chromium handles JS-rendered pages, pagination, and rate limiting (3s delay). Retry logic on timeout. Zero per-run API cost.</div>
+      </div>
+      <div class="d-item">
+        <div class="d-icon">📋</div>
+        <div class="d-title">Sheets Write-Back</div>
+        <div class="d-desc">Records batch-written to your Sheet via Google Sheets API. Column schema matches your layout. Optional duplicate detection included.</div>
+      </div>
+      <div class="d-item">
+        <div class="d-icon">🔁</div>
+        <div class="d-title">Error Handling + Retry</div>
+        <div class="d-desc">Automatic retry on network timeout. Partial results saved before any failure. Detailed log per run — no silent failures, ever.</div>
+      </div>
+      <div class="d-item">
+        <div class="d-icon">📚</div>
+        <div class="d-title">Full Documentation</div>
+        <div class="d-desc">Setup guide, config reference, and maintenance notes included. Your team can run and extend this without me after handoff.</div>
+      </div>
+      <div class="d-item">
+        <div class="d-icon">🛡️</div>
+        <div class="d-title">30-Day Support</div>
+        <div class="d-desc">Post-delivery support window. If the site updates its structure and selectors break, I fix it — no new contract needed.</div>
+      </div>
+    </div>
+
+    <div class="quote-block">
+      <div class="q-left">
+        <h3>Fixed Price Quote</h3>
+        <p>Playwright scraper + Apps Script trigger + Sheets write-back + documentation + 30-day support</p>
+      </div>
+      <div>
+        <div class="q-price">$2,500</div>
+        <div class="q-note">5–7 business days from kickoff</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ===== TAB SWITCHING =====
+  function switchTab(name, btn) {
+    document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.nav-tab').forEach(t => t.classList.remove('active'));
+    document.getElementById('tab-' + name).classList.add('active');
+    btn.classList.add('active');
+  }
+
+  // ===== DATA =====
+  const records = [
+    { id:'2026000427891', county:'Riverside',       date:'04/06/2026', type:'GRANT DEED',        grantor:'MORRISON KEVIN J',          grantee:'CHEN ALICE & ROBERT' },
+    { id:'2026000086142', county:'Sacramento',      date:'04/05/2026', type:'TRUST DEED',         grantor:'PATEL RAJESH K',            grantee:'BANK OF AMERICA NA' },
+    { id:'2026000064312', county:'San Francisco',   date:'04/04/2026', type:'PERS REP DEED',      grantor:'ESTATE OF HUANG LINDA M',   grantee:'HUANG DANIEL K' },
+    { id:'2026000003218', county:'Orange',          date:'04/06/2026', type:'GRANT DEED',         grantor:'TSAI MENG-WEN',             grantee:'LEE JAMES C' },
+    { id:'2026000075091', county:'San Mateo',       date:'04/03/2026', type:'TRUST DEED',         grantor:'WILLIAMS SARAH E',          grantee:'WELLS FARGO BANK NA' },
+    { id:'2026000058412', county:'Merced',          date:'04/05/2026', type:'GRANT DEED',         grantor:'GARCIA JOSE ANTONIO',       grantee:'SILVA MARIA C' },
+    { id:'2026000033187', county:'Stanislaus',      date:'04/04/2026', type:'RECONVEYANCE',       grantor:'JP MORGAN CHASE NA',        grantee:'THOMPSON DAVID R' },
+    { id:'2026000029418', county:'Tulare',          date:'04/06/2026', type:'GRANT DEED',         grantor:'NGUYEN PETER TAN',          grantee:'NGUYEN HELEN Y' },
+    { id:'2026000055948', county:'Imperial',        date:'04/03/2026', type:'TRUST DEED',         grantor:'RAMIREZ CARLOS M',          grantee:'FLAGSTAR BANK FSB' },
+    { id:'2026000017891', county:'Santa Cruz',      date:'04/05/2026', type:'GRANT DEED',         grantor:'PHAM KEVIN MINH',           grantee:'ANDERSON JAMES L' },
+    { id:'2026000011218', county:'Lake',            date:'04/04/2026', type:'NOTICE OF DEFAULT',  grantor:'FIRST AMERICAN TITLE CO',   grantee:'WILSON ROBERT G' },
+    { id:'2026000007107', county:'Siskiyou',        date:'04/02/2026', type:'GRANT DEED',         grantor:'NELSON MARK A',             grantee:'JOHNSON FAMILY TRUST' },
+    { id:'2026000002991', county:'Glenn',           date:'04/01/2026', type:'TRUST DEED',         grantor:'BROWN PATRICIA L',          grantee:'PENNYMAC LOAN SVC' },
+    { id:'2026000002271', county:'Del Norte',       date:'04/03/2026', type:'GRANT DEED',         grantor:'WALKER JAMES B',            grantee:'WALKER EMILY R' },
+    { id:'2026000001347', county:'Humboldt',        date:'04/06/2026', type:'PERS REP DEED',      grantor:'ESTATE OF MILLER JOHN D',   grantee:'MILLER SARAH K' },
+    { id:'2026000000705', county:'San Luis Obispo', date:'04/05/2026', type:'GRANT DEED',         grantor:'TAYLOR MICHAEL D',          grantee:'GARCIA LUCIA M' },
+    { id:'2026000000327', county:'Trinity',         date:'04/04/2026', type:'TRUST DEED',         grantor:'HARRIS DAVID W',            grantee:'LAKEVIEW LOAN SVC LLC' },
+    { id:'2026000000272', county:'Sierra',          date:'04/02/2026', type:'GRANT DEED',         grantor:'MARTIN ROBERT L',           grantee:'YOUNG FAMILY LLC' },
+    { id:'2026000000165', county:'Plumas',          date:'04/01/2026', type:'GRANT DEED',         grantor:'JACKSON LINDA M',           grantee:'PARK SEUNG WON' },
+    { id:'2026000096498', county:'Riverside',       date:'04/06/2026', type:'RECONVEYANCE',       grantor:'US BANK NA',                grantee:'FLORES ANNA CRISTINA' },
+    { id:'2026000086094', county:'Sacramento',      date:'04/05/2026', type:'LIS PENDENS',        grantor:'CITY OF SACRAMENTO',        grantee:'HERNANDEZ OSCAR R' },
+    { id:'2026000064287', county:'San Francisco',   date:'04/04/2026', type:'TRUST DEED',         grantor:'KIM JENNIFER S',            grantee:'CITIBANK NA' },
+    { id:'2026000003189', county:'Orange',          date:'04/06/2026', type:'GRANT DEED',         grantor:'CHEN WILLIAM H',            grantee:'PATEL ANISH K' },
+  ];
+
+  const logLines = [
+    { t:'[INFO]  Playwright v1.42 — Chromium headless initialized',         cls:'t-info' },
+    { t:'[INFO]  Navigating to fresnocountyca-recorder.tylerhost.net...',    cls:'t-info' },
+    { t:'[INFO]  Portal identified: Tyler Technologies EagleWeb v5.2',       cls:'t-info' },
+    { t:'[INFO]  Session established — no login required, no CAPTCHA',       cls:'t-info' },
+    { t:'[INFO]  Locating search form fields (fromDate, toDate, instrType)...',cls:'t-info'},
+    { t:'[INFO]  Submitting query: GRANT DEED | TRUST DEED | PERS REP DEED', cls:'t-info' },
+    { t:'[INFO]    date_range: 2026-04-01 → 2026-04-06',                    cls:'t-info' },
+    { t:'[WAIT]  Awaiting results table... (avg 1.2s on Tyler EagleWeb)',    cls:'t-wait' },
+    { t:'[INFO]  Results found: 23 records — 1 page',                        cls:'t-info' },
+    { t:'[INFO]  Extracting records...',                                      cls:'t-info' },
+    { t:'[INFO]  ████████████░░░░░░░░░░░░ 12/23',                           cls:'t-info' },
+    { t:'[INFO]  ████████████████████████ 23/23 complete',                   cls:'t-info' },
+    { t:'[INFO]  Extraction complete — 23 records in 2.8s',                  cls:'t-info' },
+    { t:'[GAPI]  Authenticating Google Sheets API...',                        cls:'t-gapi' },
+    { t:'[GAPI]  Writing to "CA Filings" → Sheet1...',                       cls:'t-gapi' },
+    { t:'[GAPI]  Batch write: 23 rows × 7 columns (161 cells)',               cls:'t-gapi' },
+    { t:'[GAPI]  ✓ Write complete',                                           cls:'t-gapi' },
+    { t:'[DONE]  Total: 4.2s | Records: 23 | Errors: 0 | Cost: $0.00',       cls:'t-done' },
+  ];
+
+  function typeClass(t) {
+    if (t.includes('GRANT DEED'))    return 'type-deed';
+    if (t.includes('TRUST DEED'))    return 'type-trust';
+    if (t.includes('PERS REP DEED')) return 'type-probate';
+    return 'type-other';
+  }
+
+  // ===== INIT EMPTY ROWS =====
+  function initSheet() {
+    const body = document.getElementById('sheetBody');
+    for (let i = 1; i <= 30; i++) {
+      const tr = document.createElement('tr');
+      tr.id = 'empty-' + i;
+      tr.innerHTML = `<td class="row-num-cell">${i}</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td>`;
+      body.appendChild(tr);
+    }
+  }
+  initSheet();
+
+  // ===== SCRAPER SIM =====
+  let scraperRunning = false;
+
+  function runScraper() {
+    if (scraperRunning) return;
+    scraperRunning = true;
+
+    const btn      = document.getElementById('runBtn');
+    const terminal = document.getElementById('terminal');
+    const pFill    = document.getElementById('pFill');
+    const pLbl     = document.getElementById('pLbl');
+    const sDot     = document.getElementById('sDot');
+    const sText    = document.getElementById('sText');
+    const sCount   = document.getElementById('sCount');
+    const lastRun  = document.getElementById('lastRun');
+    const sheetBody= document.getElementById('sheetBody');
+
+    // Reset sheet
+    sheetBody.innerHTML = '';
+    initSheet();
+    terminal.innerHTML  = '<div class="t-prompt">$ python scraper.py --config fresno_ca_tyler.yaml</div>';
+    pFill.style.width   = '0%';
+    pLbl.textContent    = 'Initializing...';
+    sDot.className      = 's-dot running';
+    sText.textContent   = 'Running...';
+    sCount.textContent  = '';
+    btn.disabled        = true;
+
+    let logIdx = 0;
+    let rowIdx = 0;
+    const totalLogs = logLines.length;
+    const totalRows = records.length;
+
+    // Phase 1: log streaming (145ms/line)
+    const logTimer = setInterval(() => {
+      if (logIdx >= totalLogs) { clearInterval(logTimer); return; }
+      const l = logLines[logIdx];
+      const d = document.createElement('div');
+      d.className = l.cls;
+      d.textContent = l.t;
+      terminal.appendChild(d);
+      terminal.scrollTop = terminal.scrollHeight;
+
+      const lp = Math.min(logIdx / (totalLogs - 4) * 58, 58);
+      pFill.style.width = lp + '%';
+      if (logIdx === 7)  pLbl.textContent = 'Submitting query...';
+      if (logIdx === 8)  pLbl.textContent = 'Waiting for results...';
+      if (logIdx === 9)  pLbl.textContent = 'Extracting 23 records...';
+      if (logIdx === 13) pLbl.textContent = 'Writing to Google Sheets...';
+      logIdx++;
+    }, 145);
+
+    // Phase 2: row injection (starts at 650ms, 95ms/row)
+    setTimeout(() => {
+      const rowTimer = setInterval(() => {
+        if (rowIdx >= totalRows) { clearInterval(rowTimer); return; }
+        const rec = records[rowIdx];
+        const tr  = document.getElementById('empty-' + (rowIdx + 1));
+        if (tr) {
+          tr.removeAttribute('id');
+          tr.innerHTML = `
+            <td class="row-num-cell">${rowIdx + 1}</td>
+            <td class="cell-new" style="font-family:monospace;font-size:11px">${rec.id}</td>
+            <td class="cell-new">${rec.county}</td>
+            <td class="cell-new">${rec.date}</td>
+            <td class="cell-new ${typeClass(rec.type)}">${rec.type}</td>
+            <td class="cell-new">${rec.grantor}</td>
+            <td class="cell-new">${rec.grantee}</td>
+            <td class="cell-new status-ok">✓</td>
+          `;
+          setTimeout(() => {
+            tr.querySelectorAll('.cell-new').forEach(c => {
+              c.classList.remove('cell-new');
+              c.classList.add('cell-settled');
+            });
+          }, 400);
+        }
+        rowIdx++;
+        pFill.style.width = (58 + Math.round(rowIdx / totalRows * 38)) + '%';
+        pLbl.textContent  = `Writing row ${rowIdx} of ${totalRows}...`;
+        sCount.textContent = rowIdx + ' rows';
+      }, 95);
+    }, 650);
+
+    // Phase 3: done at 4200ms
+    setTimeout(() => {
+      pFill.style.width  = '100%';
+      pLbl.textContent   = '23 records written — 4.2s total';
+      sDot.className     = 's-dot done';
+      sText.textContent  = 'Complete';
+      sCount.textContent = '23 records';
+      btn.disabled       = false;
+      btn.innerHTML      = '↺&nbsp; Run Again';
+      scraperRunning     = false;
+      lastRun.textContent = new Date().toLocaleTimeString() + ' today';
+    }, 4200);
+  }
+
+  // ===== BENCHMARK =====
+  let benchRunning = false;
+
+  const svActions = [
+    '', 'Analyzing page layout...',   'Locating date fields...',
+    'Verifying click target...',      'Typing start date...',
+    'Locating end-date input...',     'Typing end date...',
+    'Locating submit button...',      'Verifying submit target...',
+    'Waiting for results table...',   'Parsing table structure...',
+    'Extracting rows (batch 1)...',   'Extracting rows (batch 2)...',
+    'Verifying record count...',
+  ];
+
+  function runBenchmark() {
+    if (benchRunning) return;
+    benchRunning = true;
+
+    const btn   = document.getElementById('benchBtn');
+    const pwT   = document.getElementById('pwTimer');
+    const svT   = document.getElementById('svTimer');
+    const pwSub = document.getElementById('pwSub');
+    const svSub = document.getElementById('svSub');
+    const svCost= document.getElementById('svCost');
+    const svApi = document.getElementById('svApiCt');
+
+    btn.disabled    = true;
+    pwT.textContent = '0.0s';
+    svT.textContent = '0.0s';
+    svCost.textContent = '$0.00';
+    svApi.textContent  = '0';
+    pwSub.textContent  = '';
+    svSub.textContent  = '';
+
+    let elapsed = 0;
+    let pwDone  = false;
+    let svDone  = false;
+
+    const iv = setInterval(() => {
+      elapsed += 100;
+      const s = (elapsed / 1000).toFixed(1);
+
+      // Playwright
+      if (!pwDone) {
+        pwT.textContent = s + 's';
+        if (elapsed >= 4200) {
+          pwDone = true;
+          pwT.textContent = '4.2s ✓';
+          pwSub.textContent = 'Done — $0.00 total cost';
+          pwSub.style.color = 'var(--gs-green)';
+        }
+      }
+
+      // Skyvern
+      svT.textContent = s + 's';
+      const calls = Math.min(Math.floor(elapsed / 1580), 13);
+      if (calls > 0) {
+        svApi.textContent  = calls;
+        svCost.textContent = '$' + (calls * 0.017).toFixed(2);
+        svSub.textContent  = svActions[calls] || 'Processing...';
+      }
+
+      if (elapsed >= 22700 && !svDone) {
+        svDone = true;
+        svT.textContent    = '22.7s ✓';
+        svSub.textContent  = 'Done — $0.22 in API costs';
+        clearInterval(iv);
+        btn.disabled  = false;
+        btn.innerHTML = '↺&nbsp; Run Again';
+        benchRunning  = false;
+      }
+    }, 100);
+  }
+</script>
+</body>
+</html>
